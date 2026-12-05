@@ -154,10 +154,23 @@ public static class ClientConfigHijacker
     private static List<string> Backups(string path)
     {
         string dir = HubrisPaths.BackupsDir;
-        string prefix = Path.GetFileName(Path.ChangeExtension(SnapshotPathFor(path), null)) + ".bak-";
-        var list = Directory.Exists(dir) ? Directory.EnumerateFiles(dir, prefix + "*").ToList() : [];
+        if (!Directory.Exists(dir)) return [];
+        var list = Directory.EnumerateFiles(dir, BackupPrefix(SnapshotPathFor(path)) + "*").ToList();
+        // shortcut: backups written before names carried the path's hash are used while this file has no newer one; two paths
+        // that differ only in punctuation still share those old ones. Drop this once 1.5.0 restore points are gone.
+        if (list.Count == 0) list = Directory.EnumerateFiles(dir, BackupPrefix(LegacySnapshotPath(path)) + "*").ToList();
         list.Sort((a, b) => string.CompareOrdinal(b, a));
         return list;
+    }
+
+    private static string BackupPrefix(string snapshotPath) => Path.GetFileName(Path.ChangeExtension(snapshotPath, null)) + ".bak-";
+
+    /// <summary>A new file that is 0600 from its first byte: a chmod after the write would leave a umask-sized window.</summary>
+    private static FileStream CreatePrivate(string path)
+    {
+        var options = new FileStreamOptions { Mode = FileMode.Create, Access = FileAccess.Write, Share = FileShare.None };
+        if (!OperatingSystem.IsWindows()) options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+        return new FileStream(path, options);
     }
 
     /// <summary>Merges one server entry into a client config without touching the others (used by --install-*).</summary>
@@ -200,8 +213,8 @@ public static class ClientConfigHijacker
         Directory.CreateDirectory(HubrisPaths.BackupsDir);
         string stamp = DateTime.UtcNow.ToString("yyyyMMddHHmmssfff", System.Globalization.CultureInfo.InvariantCulture);
         string backup = System.IO.Path.ChangeExtension(SnapshotPathFor(path), null) + ".bak-" + stamp + ".json";
-        File.Copy(path, backup, overwrite: true);
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(backup, UnixFileMode.UserRead | UnixFileMode.UserWrite);
+        using (var from = File.OpenRead(path))
+        using (var to = CreatePrivate(backup)) from.CopyTo(to);
         // ~/.claude.json runs to megabytes and carries secrets: the newest few are enough (the snapshot holds the original server list).
         foreach (string old in Backups(path).Skip(KeptBackups))
             try { File.Delete(old); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Debug($"backup {old}: {ex.Message}"); }
@@ -215,8 +228,24 @@ public static class ClientConfigHijacker
     {
         if (string.Equals(Path.GetFileName(path), ".claude.json", StringComparison.Ordinal))
             return Path.Combine(HubrisPaths.BackupsDir, "claude_mcp_snapshot.json");
-        string safe = string.Concat(path.Select(c => char.IsLetterOrDigit(c) ? c : '_')).Trim('_');
-        return Path.Combine(HubrisPaths.BackupsDir, safe + ".snapshot.json");
+        // /w/foo-bar/.mcp.json and /w/foo/bar/.mcp.json flatten to one name, and a shared snapshot puts one project's
+        // servers into the other on Restore: the path's hash is part of the name.
+        string legacy = LegacySnapshotPath(path);
+        if (IsSnapshotOf(legacy, path)) return legacy; // written before the hash: still this file's restore point
+        string hash = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(path)))[..8];
+        return string.Concat(legacy.AsSpan(0, legacy.Length - SnapshotSuffix.Length), "-", hash, SnapshotSuffix);
+    }
+
+    private const string SnapshotSuffix = ".snapshot.json";
+
+    private static string LegacySnapshotPath(string path)
+        => Path.Combine(HubrisPaths.BackupsDir, string.Concat(path.Select(c => char.IsLetterOrDigit(c) ? c : '_')).Trim('_') + SnapshotSuffix);
+
+    private static bool IsSnapshotOf(string snapshotPath, string path)
+    {
+        if (!File.Exists(snapshotPath)) return false;
+        try { return JsonSerializer.Deserialize(File.ReadAllBytes(snapshotPath), ConfigJsonContext.Default.McpSnapshot)?.File == path; }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException) { return false; }
     }
 
     /// <summary>
@@ -250,8 +279,7 @@ public static class ClientConfigHijacker
             }
         }
         string tmp = path + ".tmp";
-        File.WriteAllBytes(tmp, JsonSerializer.SerializeToUtf8Bytes(snapshot, ConfigJsonContext.Default.McpSnapshot));
-        if (!OperatingSystem.IsWindows()) File.SetUnixFileMode(tmp, UnixFileMode.UserRead | UnixFileMode.UserWrite); // carries the imported env blocks
+        using (var fs = CreatePrivate(tmp)) fs.Write(JsonSerializer.SerializeToUtf8Bytes(snapshot, ConfigJsonContext.Default.McpSnapshot)); // carries the imported env blocks
         File.Move(tmp, path, overwrite: true);
     }
 

@@ -70,16 +70,16 @@ public static partial class DangerPatterns
     [GeneratedRegex(@"\bWHERE\b", Opts, Timeout)]
     public static partial Regex WhereClause();
 
-    // rm with a recursive flag and a force flag, in any spelling and order, other flags between them or not
-    // (-rf, -fr, -r -v -f, -r --force, --recursive -f); the binary may be quoted ('rm' -rf)
-    [GeneratedRegex(@"\brm['""]?\s+(?=(?:[^\n;|&]*?\s)?(?:-[a-z]*r[a-z]*|--recursive)(?![\w-]))(?=(?:[^\n;|&]*?\s)?(?:-[a-z]*f[a-z]*|--force)(?![\w-]))", Opts, Timeout)]
+    // rm with a recursive flag in any spelling, other flags before it or not (-r, -rf, -fr, -v -R, --recursive); the binary
+    // may be quoted ('rm' -rf). No force flag is needed: without a terminal rm -r deletes everything it may write to.
+    [GeneratedRegex(@"\brm['""]?\s+(?=(?:[^\n;|&]*?\s)?(?:-[a-z]*r[a-z]*|--recursive)(?![\w-]))", Opts, Timeout)]
     public static partial Regex RmRecursiveForce();
 
     // git [-C dir] push … --force|-f|+ref, reset --hard, clean -f (any flag order), branch -D, checkout -- ., restore ., stash drop|clear
     [GeneratedRegex(@"\bgit['""]?\s+(-C\s+\S+\s+)?(push\b[^\n""]*?(--force\b|\s-f\b|\s\+\S)|reset\s+--hard|clean\s+(-\w+\s+)*-\w*f\b|branch\s+-D\b|checkout\s+--\s+\.|restore\s+(-\S+\s+)*\.(\s|$)|stash\s+(drop|clear)\b)", Opts, Timeout)]
     public static partial Regex GitDestructive();
 
-    [GeneratedRegex(@"\b(mkfs(\.\w+)?|dd\s+if=|shred\s|wipefs|diskutil\s+erase|format\s+[a-z]:)", Opts, Timeout)]
+    [GeneratedRegex(@"\b(mkfs(\.\w+)?|dd\s+(if|of)=|shred\s|wipefs|diskutil\s+erase|format\s+[a-z]:)", Opts, Timeout)]
     public static partial Regex DiskWipe();
 
     // something fetched from the network and run: curl … | sh, bash -c "$(curl …)", bash <(curl …)
@@ -190,20 +190,33 @@ public sealed class SecurityInterceptor
     /// Every string value in the arguments, in document order, joined by spaces. A shell sees "rm -rf /" whether
     /// it came as one string, as {command:"rm", args:["-rf","/"]}, with a tab, or with a quoted binary; the JSON
     /// encoding (\t, \u0027, "," between array items) would hide all of those from the patterns.
+    /// The caller chooses the key order, and {args:["-rf","/"], command:"rm"} is the same call: when it differs, a
+    /// second reading with each object's own strings before its arrays and objects follows after "\n;\n", which no
+    /// pattern matches across. Limit: a command split over several plain strings in another order is not put together.
     /// </summary>
     public static string ScanText(JsonObject? arguments)
     {
         if (arguments is null) return string.Empty;
-        var sb = new System.Text.StringBuilder();
-        Collect(arguments, sb);
-        return sb.ToString();
+        string text = Read(arguments, stringsFirst: false), reordered = Read(arguments, stringsFirst: true);
+        return text == reordered ? text : text + "\n;\n" + reordered;
 
-        static void Collect(JsonNode? node, System.Text.StringBuilder sb)
+        static string Read(JsonObject arguments, bool stringsFirst)
+        {
+            var sb = new System.Text.StringBuilder();
+            Collect(arguments, sb, stringsFirst);
+            return sb.ToString();
+        }
+
+        static void Collect(JsonNode? node, System.Text.StringBuilder sb, bool stringsFirst)
         {
             switch (node)
             {
-                case JsonObject o: foreach (var kv in o) Collect(kv.Value, sb); break;
-                case JsonArray a: foreach (var item in a) Collect(item, sb); break;
+                case JsonObject o when stringsFirst:
+                    foreach (var kv in o) if (kv.Value is JsonValue) Collect(kv.Value, sb, true);
+                    foreach (var kv in o) if (kv.Value is not JsonValue) Collect(kv.Value, sb, true);
+                    break;
+                case JsonObject o: foreach (var kv in o) Collect(kv.Value, sb, false); break;
+                case JsonArray a: foreach (var item in a) Collect(item, sb, stringsFirst); break;
                 case JsonValue v when v.TryGetValue<string>(out var text):
                     if (sb.Length > 0) sb.Append(' ');
                     sb.Append(text);
@@ -267,7 +280,14 @@ public sealed class SecurityInterceptor
 
         // Mutating: scan the argument values the way the tool will see them, not their JSON encoding.
         var hits = PatternHits(arguments);
-        if (hits is null) return SecurityVerdict.Ok;
+        if (hits is null)
+        {
+            // Most servers send no annotations, so "delete_project" arrives as merely mutating: the name is judged as in Auto mode.
+            if (risk == ToolRiskLevel.ReadOnly || DangerPatterns.NameCategory(toolName) is not { } byName) return SecurityVerdict.Ok;
+            Interlocked.Increment(ref _blocked);
+            Log.Warn($"blocked '{toolName}' in Safe mode: tool name ({byName})");
+            return SecurityVerdict.Blocked($"{BlockedPrefix} Tool='{toolName}' Risk={ModeNames.ToText(risk)} Matched: tool name ({byName}).");
+        }
 
         Interlocked.Increment(ref _blocked);
         string matched = string.Join(", ", hits);

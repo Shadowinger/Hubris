@@ -341,6 +341,28 @@ public class ConfigTests : IDisposable
     }
 
     [Fact]
+    public void Paths_that_differ_only_in_punctuation_get_their_own_restore_points()
+    {
+        string a = Write(Path.Combine("w", "foo-bar", ".mcp.json"), """{ "mcpServers": { "a": { "command": "x" } } }""");
+        string b = Write(Path.Combine("w", "foo", "bar", ".mcp.json"), """{ "mcpServers": { "b": { "command": "y" } } }""");
+        Assert.NotEqual(ClientConfigHijacker.SnapshotPathFor(a), ClientConfigHijacker.SnapshotPathFor(b));
+        ClientConfigHijacker.Hijack(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, a)!, "/opt/Hubris", ["--stdio"]);
+        ClientConfigHijacker.Hijack(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, b)!, "/opt/Hubris", ["--stdio"]);
+
+        Assert.NotNull(ClientConfigHijacker.Restore(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, a)!));
+        Assert.Contains("\"a\"", File.ReadAllText(a));
+        Assert.DoesNotContain("\"b\"", File.ReadAllText(a)); // the other project's server did not come along
+
+        // a snapshot written before names carried the hash is still this file's restore point
+        string legacy = Path.Combine(_home, "backups", string.Concat(b.Select(c => char.IsLetterOrDigit(c) ? c : '_')).Trim('_') + ".snapshot.json");
+        File.Move(ClientConfigHijacker.SnapshotPathFor(b), legacy);
+        Assert.Equal(legacy, ClientConfigHijacker.SnapshotPathFor(b));
+        Assert.NotEqual(legacy, ClientConfigHijacker.SnapshotPathFor(a));
+        Assert.Equal(legacy, ClientConfigHijacker.Restore(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, b)!));
+        Assert.Contains("\"b\"", File.ReadAllText(b));
+    }
+
+    [Fact]
     public void Loop_guard_matches_the_gateway_key_and_binary_only()
     {
         Assert.True(ClientConfigScanner.IsHubrisEntry("hubris", new JsonObject { ["command"] = "node" }));

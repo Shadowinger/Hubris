@@ -67,7 +67,7 @@ public sealed class HubDiscovery : IAsyncDisposable
             if (!IsProcessAlive(d.Pid) || !File.Exists(d.Socket))
             {
                 TryDelete(path);
-                TryDelete(d.Socket);
+                TryDelete(HubrisPaths.SocketPath(d.Pid)); // not d.Socket: a descriptor is a file anybody can write, and it must not name what gets deleted
                 continue;
             }
 
@@ -83,7 +83,7 @@ public sealed class HubDiscovery : IAsyncDisposable
                 // Nobody listens there: the PID was reused by another process. Forget the hub for good.
                 await client.DisposeAsync().ConfigureAwait(false);
                 TryDelete(path);
-                TryDelete(d.Socket);
+                TryDelete(HubrisPaths.SocketPath(d.Pid)); // not d.Socket: a descriptor is a file anybody can write, and it must not name what gets deleted
                 continue;
             }
             catch (Exception)

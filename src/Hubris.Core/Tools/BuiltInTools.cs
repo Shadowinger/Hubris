@@ -126,6 +126,13 @@ public sealed class GitSmartStatusTool : IMcpTool
         ("cwd", SchemaBuilder.String("Working directory of the repository (default: current directory)"), false),
         ("maxFiles", SchemaBuilder.Integer("Maximum number of file paths to list", 0, 500, 20), false));
 
+    /// <summary>
+    /// This tool is read-only and never asked about, and the model chooses the folder. A repository's config can name
+    /// a program git runs on status (core.fsmonitor), and a cloned tree can hide a bare repository with such a config:
+    /// neither is honoured. Limit: a clean filter named in a .git/config somebody else wrote still runs for a changed file.
+    /// </summary>
+    private static readonly string[] Guards = ["-c", "core.fsmonitor=false", "-c", "safe.bareRepository=explicit"];
+
     public async ValueTask<CallToolResult> ExecuteAsync(JsonObject? arguments, CancellationToken ct)
     {
         string cwd = ArgReader.GetString(arguments, "cwd", Environment.CurrentDirectory)!;
@@ -138,7 +145,7 @@ public sealed class GitSmartStatusTool : IMcpTool
         ProcessResult status;
         try
         {
-            status = await ProcessRunner.RunAsync("git", ["status", "--porcelain=v1", "-b", "--untracked-files=normal"], cwd, timeout, ct).ConfigureAwait(false);
+            status = await ProcessRunner.RunAsync("git", [.. Guards, "status", "--porcelain=v1", "-b", "--untracked-files=normal"], cwd, timeout, ct).ConfigureAwait(false);
         }
         catch (System.ComponentModel.Win32Exception)
         {
@@ -152,8 +159,8 @@ public sealed class GitSmartStatusTool : IMcpTool
             return CallToolResult.Error(err.Length > 0 ? err : $"git status failed (exit {status.ExitCode}).");
         }
 
-        var diff = await ProcessRunner.RunAsync("git", ["diff", "--stat", "--no-color"], cwd, timeout, ct).ConfigureAwait(false);
-        var staged = await ProcessRunner.RunAsync("git", ["diff", "--stat", "--no-color", "--cached"], cwd, timeout, ct).ConfigureAwait(false);
+        var diff = await ProcessRunner.RunAsync("git", [.. Guards, "diff", "--stat", "--no-color"], cwd, timeout, ct).ConfigureAwait(false);
+        var staged = await ProcessRunner.RunAsync("git", [.. Guards, "diff", "--stat", "--no-color", "--cached"], cwd, timeout, ct).ConfigureAwait(false);
 
         return CallToolResult.Text(Summarize(status.StdOut, diff.StdOut, staged.StdOut, maxFiles));
     }
