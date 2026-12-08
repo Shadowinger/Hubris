@@ -11,6 +11,7 @@
 - `--install-codex` (and a Codex card in the configurator) registers the hub with Codex.
 - The entry Hubris writes lists in `env_vars` the variables the imported servers were given (Codex hands a server only
   the variables it is told to); an `env` table or `tool_timeout_sec` set on the entry by hand survives a re-register.
+- The servers the ChatGPT desktop app runs from its own bundle (`node_repl`) are neither imported nor cut out.
 - `config.json` no longer carries an `IsRemote` line per bridge (a computed value that was written by mistake).
 - A hub started by Codex is shown as "Codex" with its version.
 

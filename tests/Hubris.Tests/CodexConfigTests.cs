@@ -134,6 +134,26 @@ public class CodexConfigTests : IDisposable
     }
 
     [Fact]
+    public void Servers_the_codex_app_runs_from_its_own_bundle_are_left_alone()
+    {
+        // What the ChatGPT desktop app writes into the shared file for its own browser and computer use.
+        string own = "[mcp_servers.node_repl]\nargs = []\ncommand = \"/Applications/ChatGPT.app/Contents/Resources/cua_node/bin/node_repl\"\nenv_vars = [\"BROWSER_USE_ACCESS_PIPE_PATH\"]\nstartup_timeout_sec = 120\n\n[mcp_servers.node_repl.env]\nCODEX_HOME = \"/Users/me/.codex\"\n";
+        string path = Write(Path.Combine(".codex", "config.toml"), own + "\n[mcp_servers.fs]\ncommand = \"npx\"\nenv_vars = [\"FS_ROOT\"]\n\n[desktop]\nsansFontSize = 14\n");
+        var codex = Scan();
+        Assert.Equal(["fs"], codex.Servers.Select(s => s.Name)); // not offered for import: behind the gateway it would lose the pipes the app hands it
+
+        ClientConfigHijacker.Hijack(codex, Exe, ["--stdio"]);
+        string taken = File.ReadAllText(path);
+        Assert.StartsWith(own + "\n[desktop]\nsansFontSize = 14\n\n[mcp_servers.hubris]\n", taken); // still in place, untouched
+        Assert.Contains("env_vars = [\"FS_ROOT\"]", taken);                                             // and its variables are not the hub's
+        Assert.True(Scan().IsGateway);
+
+        ClientConfigHijacker.Restore(Scan());
+        Assert.Equal(["fs"], Scan().Servers.Select(s => s.Name));
+        Assert.StartsWith(own, File.ReadAllText(path));
+    }
+
+    [Fact]
     public void Install_adds_or_replaces_only_the_hubris_entry()
     {
         string path = Path.Combine(_home, ".codex", "config.toml");

@@ -35,6 +35,7 @@ public static class CodexConfig
         {
             if (kv.Value is not JsonObject entry) continue;
             if (entry["enabled"] is JsonValue on && on.TryGetValue<bool>(out bool enabled) && !enabled) continue; // importing it would switch it on
+            if (IsAppOwned(entry)) continue;
             var o = new JsonObject();
             foreach (string key in (string[])["command", "args", "env", "url"])
                 if (entry[key] is { } node) o[key] = node.DeepClone();
@@ -65,7 +66,7 @@ public static class CodexConfig
     {
         var (tables, servers) = Read(text);
         RefuseRootValue(tables);
-        var (kept, removed) = Cut(text, tables, IsMcp);
+        var (kept, removed) = Cut(text, tables, t => IsMcp(t) && !(t.Path.Count > 1 && servers[t.Path[1]] is JsonObject entry && IsAppOwned(entry)));
         return (Append(kept, empty ? "[" + RootKey + "]\n" : HubrisEntry(exePath, serverArgs, servers)), removed);
     }
 
@@ -103,6 +104,16 @@ public static class CodexConfig
     }
 
     private static bool IsMcp(Table t) => t.Path.Count > 0 && t.Path[0] == RootKey;
+
+    /// <summary>
+    /// A server the Codex desktop app runs from inside its own bundle (node_repl, behind its browser and computer use). The app
+    /// writes the entry itself and feeds it pipes and variables at run time; behind the gateway it would lose them, so it is
+    /// neither imported nor cut out.
+    /// </summary>
+    private static bool IsAppOwned(JsonObject entry)
+        => Str(entry["command"]) is { } command && AppBundles.Any(b => command.Contains(b, StringComparison.OrdinalIgnoreCase));
+
+    private static readonly string[] AppBundles = ["/ChatGPT.app/", "/Codex.app/", "\\OpenAI.Codex_"]; // macOS now and before; the Windows package folder
 
     private static bool IsHubris(JsonObject servers, string name) => servers[name] is JsonObject entry && ClientConfigScanner.IsHubrisEntry(name, entry);
 
@@ -160,7 +171,7 @@ public static class CodexConfig
             // Only a limit the user put on the hub entry is kept. Codex enforces tool_timeout_sec to the second and has no such limit
             // without it (0.174: a 240 s call passes), so writing one here would cut off calls that work today.
             if (own && entry["tool_timeout_sec"] is JsonValue tv) toolTimeout = tv.TryGetValue<long>(out long whole) ? whole : tv.TryGetValue<double>(out double secs) ? secs : 0;
-            if (hubrisOnly && !own) continue;
+            if (hubrisOnly && !own || IsAppOwned(entry)) continue;
             if (entry["env_vars"] is JsonArray list)
                 foreach (var v in list)
                     if ((Str(v) ?? Str((v as JsonObject)?["name"])) is { Length: > 0 } name) vars.Add(name);

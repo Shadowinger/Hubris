@@ -192,7 +192,9 @@ hub is registered again. A server Codex read its token for from a variable (`bea
 server signs in again through Hubris. Codex does not re-list tools when a server announces a change unless
 `[features] mcp_tool_list_changed = true` is set, so use `--compact` with it: the three tools never change and
 everything else is reached through `mcp_search_tools` / `mcp_execute_tool`. Servers written as one inline value at the
-top of the file (`mcp_servers = { … }`), profile files and managed config layers are not taken over.
+top of the file (`mcp_servers = { … }`), profile files and managed config layers are not taken over, and neither are the
+servers the ChatGPT desktop app runs from inside its own bundle (`node_repl`, behind its browser and computer use): the
+app writes those entries itself and hands them pipes at run time, so they stay where they are.
 
 Or let the desktop app do it: open the configurator, Scan, Import & hijack. Quit the client first, the app
 refuses to rewrite the config of a running client.
