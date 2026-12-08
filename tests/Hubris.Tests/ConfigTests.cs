@@ -3,6 +3,7 @@ using Hubris.Config;
 
 namespace Hubris.Tests;
 
+[Collection("hubris-home")] // HUBRIS_HOME is one variable for the process: classes that set it must not run side by side
 public class ConfigTests : IDisposable
 {
     private readonly string _home = Directory.CreateTempSubdirectory("hubris-home-").FullName;
@@ -58,6 +59,7 @@ public class ConfigTests : IDisposable
         HubrisConfigFile.Save(cfg, path);
         HubrisConfigFile.Save(cfg, path);
         Assert.True(File.Exists(path + ".bak"));
+        Assert.DoesNotContain("IsRemote", File.ReadAllText(path)); // only what the user configures is written
         var back = HubrisConfigFile.Load(path);
         Assert.Single(back.Bridges);
         Assert.Equal("x", back.Bridges[0].Env!["TOKEN"]);

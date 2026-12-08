@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
@@ -17,6 +18,8 @@ public sealed class McpSnapshot
     [JsonPropertyName("root")] public JsonObject? Root { get; set; }
     /// <summary>~/.claude.json only: original `projects[path].mcpServers` per project path.</summary>
     [JsonPropertyName("projects")] public Dictionary<string, JsonObject> Projects { get; set; } = new();
+    /// <summary>Codex config.toml only: the server tables that were cut out, as they stood in the file.</summary>
+    [JsonPropertyName("text")] public string? Text { get; set; }
 }
 
 /// <summary>Imports a client's servers as Hubris bridges and (optionally) makes Hubris that client's only MCP server.</summary>
@@ -72,11 +75,21 @@ public static class ClientConfigHijacker
     public static string Hijack(DetectedClient client, string exePath, IReadOnlyList<string> serverArgs, bool empty = false)
     {
         string backup = Backup(client.Path);
+        var snapshot = new McpSnapshot { File = client.Path, TakenAt = DateTime.UtcNow.ToString("O") };
+        if (CodexConfig.IsCodex(client.Kind))
+        {
+            var (text, removed) = CodexConfig.Takeover(File.ReadAllText(client.Path), exePath, serverArgs, empty);
+            snapshot.Text = removed;
+            WriteAtomic(client.Path, fs => fs.Write(Encoding.UTF8.GetBytes(text)));
+            SaveSnapshot(client, snapshot);
+            Log.Info($"{client.Kind.Name}: {client.Path} now routes through Hubris (backup {backup})");
+            return backup;
+        }
+
         JsonObject root;
         using (var fs = File.OpenRead(client.Path))
             root = (fs.Length == 0 ? null : JsonNode.Parse(fs, nodeOptions: null, ClientConfigScanner.Lenient)) as JsonObject ?? new JsonObject();
 
-        var snapshot = new McpSnapshot { File = client.Path, TakenAt = DateTime.UtcNow.ToString("O") };
         snapshot.Root = root[client.Kind.RootKey] is JsonObject r ? (JsonObject)r.DeepClone() : null;
 
         JsonObject block = new();
@@ -116,6 +129,14 @@ public static class ClientConfigHijacker
             McpSnapshot? snap;
             using (var fs = File.OpenRead(snapPath))
                 snap = JsonSerializer.Deserialize(fs, ConfigJsonContext.Default.McpSnapshot);
+            if (snap is not null && string.Equals(snap.File, client.Path, StringComparison.Ordinal) && CodexConfig.IsCodex(client.Kind))
+            {
+                string text = CodexConfig.Restore(File.ReadAllText(client.Path), snap.Text ?? string.Empty);
+                WriteAtomic(client.Path, fs => fs.Write(Encoding.UTF8.GetBytes(text)));
+                File.Delete(snapPath);
+                Log.Info($"{client.Kind.Name}: restored server tables of {client.Path} from snapshot");
+                return snapPath;
+            }
             if (snap is not null && string.Equals(snap.File, client.Path, StringComparison.Ordinal))
             {
                 JsonObject root;
@@ -194,6 +215,36 @@ public static class ClientConfigHijacker
         }
     }
 
+    /// <summary>Adds or replaces the Hubris entry in Codex's config.toml without touching anything else (--install-codex).</summary>
+    public static bool InstallCodex(string path, string exePath, IReadOnlyList<string> serverArgs)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            string before = string.Empty;
+            if (File.Exists(path))
+            {
+                Backup(path);
+                before = File.ReadAllText(path);
+            }
+            // Unlike the JSON clients there is no "start from an empty document": config.toml holds every Codex setting.
+            string text = CodexConfig.Install(before, exePath, serverArgs);
+            WriteAtomic(path, fs => fs.Write(Encoding.UTF8.GetBytes(text)));
+            Log.Info($"registered '{ServerKey}' in {path}");
+            return true;
+        }
+        catch (FormatException ex)
+        {
+            Log.Error($"{path} was left as it is: {ex.Message}");
+            return false;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Log.Error($"failed to write {path}: {ex.Message}");
+            return false;
+        }
+    }
+
     /// <summary>Whole-file copy under ~/.hubris/backups (never next to a project file, where git would pick it up), 0600 like the snapshot.</summary>
     public static string Backup(string path)
     {
@@ -234,6 +285,7 @@ public static class ClientConfigHijacker
             catch (JsonException ex) { Log.Warn($"snapshot {path} unreadable, replacing: {ex.Message}"); }
             if (existing is not null)
             {
+                if (snapshot.Text is { } newText) existing.Text = (existing.Text ?? string.Empty) + CodexConfig.NewTables(existing.Text ?? string.Empty, newText);
                 if (snapshot.Root is { } newRoot)
                 {
                     existing.Root ??= new JsonObject();
@@ -257,19 +309,21 @@ public static class ClientConfigHijacker
 
     private static bool IsHubrisEntryNode(string key, JsonNode? node) => node is JsonObject o && ClientConfigScanner.IsHubrisEntry(key, o);
 
-    private static void WriteAtomic(string path, JsonObject root)
+    private static void WriteAtomic(string path, JsonObject root) => WriteAtomic(path, fs =>
+    {
+        using var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true });
+        root.WriteTo(w);
+        w.Flush();
+        fs.WriteByte((byte)'\n');
+    });
+
+    private static void WriteAtomic(string path, Action<FileStream> write)
     {
         // Dotfiles setups symlink these files; replacing the link with a plain file would be undone by the next sync.
         try { path = File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path; }
         catch (IOException ex) { Log.Debug($"link target of {path}: {ex.Message}"); }
         string tmp = path + ".tmp-" + Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var w = new Utf8JsonWriter(fs, new JsonWriterOptions { Indented = true }))
-        {
-            root.WriteTo(w);
-            w.Flush();
-            fs.WriteByte((byte)'\n');
-        }
+        using (var fs = new FileStream(tmp, FileMode.Create, FileAccess.Write, FileShare.None)) write(fs);
         // A rename would replace a 0600 config (Claude Desktop's carries tokens) with a umask-default 0644 file.
         if (!OperatingSystem.IsWindows() && File.Exists(path)) File.SetUnixFileMode(tmp, File.GetUnixFileMode(path));
         File.Move(tmp, path, overwrite: true);

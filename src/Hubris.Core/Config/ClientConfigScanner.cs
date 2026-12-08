@@ -51,6 +51,9 @@ public static class ClientConfigScanner
     public static readonly ClientKind VsCodeWorkspace = new("vscode", "VS Code workspace", "servers");
     public static readonly ClientKind ProjectMcp = new("project-mcp", "Claude Code project", "mcpServers", GlobalKindId: "claude-code");
     public static readonly ClientKind CursorProject = new("cursor-project", "Cursor project", "mcpServers", GlobalKindId: "cursor");
+    /// <summary>One config.toml for the Codex CLI, the desktop app and the IDE extension.</summary>
+    public static readonly ClientKind Codex = new("codex", "Codex", CodexConfig.RootKey);
+    public static readonly ClientKind CodexProject = new("codex-project", "Codex project", CodexConfig.RootKey, GlobalKindId: "codex");
 
     public static readonly JsonDocumentOptions Lenient = new() { CommentHandling = JsonCommentHandling.Skip, AllowTrailingCommas = true };
 
@@ -59,6 +62,7 @@ public static class ClientConfigScanner
     /// <summary>Candidate global files for this OS. <paramref name="home"/> and <paramref name="appData"/> exist for tests.</summary>
     public static List<(ClientKind Kind, string Path)> KnownLocations(string? workspaceDir = null, string? home = null, string? appData = null)
     {
+        string codex = CodexConfig.ConfigPath(home);
         home ??= Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
         var list = new List<(ClientKind, string)>
         {
@@ -66,6 +70,7 @@ public static class ClientConfigScanner
             (ClaudeCode, Path.Combine(home, ".claude.json")),
             (Cursor, Path.Combine(home, ".cursor", "mcp.json")),
             (Windsurf, Path.Combine(home, ".codeium", "windsurf", "mcp_config.json")),
+            (Codex, codex),
         };
         if (!string.IsNullOrEmpty(workspaceDir)) list.Add((VsCodeWorkspace, Path.Combine(workspaceDir, ".vscode", "mcp.json")));
         return list;
@@ -105,6 +110,7 @@ public static class ClientConfigScanner
             Try(found, ProjectMcp, Path.Combine(dir, ".mcp.json"));
             Try(found, CursorProject, Path.Combine(dir, ".cursor", "mcp.json"));
             Try(found, VsCodeWorkspace, Path.Combine(dir, ".vscode", "mcp.json"));
+            Try(found, CodexProject, Path.Combine(dir, ".codex", "config.toml"));
             if (depth >= maxDepth) return;
             IEnumerable<string> subs;
             try { subs = Directory.EnumerateDirectories(dir); } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; }
@@ -126,6 +132,7 @@ public static class ClientConfigScanner
             if (client is not null) found.Add(client);
         }
         catch (JsonException ex) { Log.Warn($"{kind.Name} config {path} is not valid JSON: {ex.Message}"); }
+        catch (FormatException ex) { Log.Warn($"{kind.Name} config {path} is not valid TOML: {ex.Message}"); }
         catch (IOException ex) { Log.Warn($"{kind.Name} config {path} unreadable: {ex.Message}"); }
         catch (UnauthorizedAccessException ex) { Log.Warn($"{kind.Name} config {path} unreadable: {ex.Message}"); }
         catch (ArgumentException ex) { Log.Warn($"{kind.Name} config {path} names a key twice: {ex.Message}"); } // JsonObject refuses duplicate keys when first read
@@ -133,6 +140,15 @@ public static class ClientConfigScanner
 
     public static DetectedClient? Parse(ClientKind kind, string path)
     {
+        if (CodexConfig.IsCodex(kind))
+        {
+            var found = new List<DetectedServer>();
+            bool hub = false;
+            var block = CodexConfig.ReadServers(File.ReadAllText(path), out bool hasTable);
+            ReadBlock(block, "", found, ref hub);
+            return new DetectedClient { Kind = kind, Path = path, Servers = found, HubrisPresent = hub, Emptied = hasTable && block.Count == 0 };
+        }
+
         JsonNode? root;
         using (var fs = File.OpenRead(path))
             root = fs.Length == 0 ? null : JsonNode.Parse(fs, nodeOptions: null, Lenient);

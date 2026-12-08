@@ -2,7 +2,7 @@
 
 [![ci](https://github.com/Shadowinger/Hubris/actions/workflows/ci.yml/badge.svg)](https://github.com/Shadowinger/Hubris/actions/workflows/ci.yml)
 
-MCP gateway. One stdio server that sits between an MCP client (Claude Desktop, Claude Code, Cursor, VS Code)
+MCP gateway. One stdio server that sits between an MCP client (Claude Desktop, Claude Code, Codex, Cursor, VS Code)
 and all the MCP servers you actually use, local child processes and remote (HTTP) servers alike. It caches
 their tool definitions so nothing has to be spawned or connected at startup, keeps most of their tools out of
 the model's context until they are needed, blocks destructive calls in Safe mode and asks you in a desktop app
@@ -116,8 +116,9 @@ client ──stdio──▶ Hubris ──stdio──▶ bridge 1 (npx …)
   the values are masked before they reach the model. Each pattern has 2 s per text; a text that makes one run
   longer is withheld whole instead of passed on unscanned.
 - **Takeover.** The desktop app scans the MCP configs of Claude Desktop, Claude Code (including per-project
-  entries in `~/.claude.json`), Cursor, Windsurf, VS Code and project-level `.mcp.json` / `.cursor/mcp.json` /
-  `.vscode/mcp.json`, imports the servers (commands and `url` entries, with their headers) into
+  entries in `~/.claude.json`), Codex (`~/.codex/config.toml`, or `$CODEX_HOME`; the Codex CLI, the ChatGPT desktop app and the
+  IDE extension share it), Cursor, Windsurf, VS Code and project-level `.mcp.json` / `.cursor/mcp.json` /
+  `.vscode/mcp.json` / `.codex/config.toml`, imports the servers (commands and `url` entries, with their headers) into
   `~/.hubris/config.json` and rewrites the client config so that it points at Hubris only. A snapshot and a whole-file backup go to `~/.hubris/backups/` (0600, never next to a project file; the newest 5 backups per file are kept), a second takeover adds to the snapshot what the user added in between, Restore puts it all back (with the client closed; a Restore that has only a whole-file backup left first saves the file it replaces), and symlinked configs are written through the link.
 
 ## Install
@@ -178,7 +179,20 @@ dotnet publish src/Hubris -c Release
 Hubris --install-claude --compact        # Claude Desktop (writes claude_desktop_config.json, keeps a .bak)
 Hubris --install-vscode --compact        # .vscode/mcp.json in the current directory
 claude mcp add hubris -- /path/to/Hubris --stdio --compact
+Hubris --install-codex --compact         # Codex: CLI, ChatGPT desktop app, IDE extension (writes ~/.codex/config.toml)
 ```
+
+Codex notes: only the `[mcp_servers.hubris]` table is written, the rest of `config.toml` stays byte for byte. The
+entry lists in `env_vars` the variables the imported servers were given, because Codex hands a server only the
+variables it is told to. It sets no `tool_timeout_sec`: Codex enforces that value to the second and has no such limit
+without it (measured on 0.174: a 240 s call passes, as does a call that waits 80 s for Approve/Deny), so a value there
+would only cut calls off. An `env` table or a `tool_timeout_sec` you put on the Hubris entry yourself is kept when the
+hub is registered again. A server Codex read its token for from a variable (`bearer_token_env_var`,
+`env_http_headers`) becomes a bridge header with `${NAME}`; a `codex mcp login` sign-in is not transferable, such a
+server signs in again through Hubris. Codex does not re-list tools when a server announces a change unless
+`[features] mcp_tool_list_changed = true` is set, so use `--compact` with it: the three tools never change and
+everything else is reached through `mcp_search_tools` / `mcp_execute_tool`. Servers written as one inline value at the
+top of the file (`mcp_servers = { … }`), profile files and managed config layers are not taken over.
 
 Or let the desktop app do it: open the configurator, Scan, Import & hijack. Quit the client first, the app
 refuses to rewrite the config of a running client.

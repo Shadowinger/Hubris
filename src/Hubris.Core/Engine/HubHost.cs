@@ -39,9 +39,10 @@ public static class HubHost
         if (opts.ShowVersion) { Console.Error.WriteLine($"Hubris {HubRuntime.Version}{(HubRuntime.Edition.Length > 0 ? " " + HubRuntime.Edition : string.Empty)}"); return 0; }
         Log.Verbose = opts.Verbose;
 
-        if (opts.InstallVsCode || opts.InstallClaude)
+        if (opts.InstallVsCode || opts.InstallClaude || opts.InstallCodex)
         {
             if (Environment.ProcessPath is not { } exe) { Log.Error("server executable path is unknown"); return 1; }
+            if (opts.InstallCodex) return ClientConfigHijacker.InstallCodex(CodexConfig.ConfigPath(), exe, opts.ServerArgs()) ? 0 : 1;
             var argNodes = new JsonArray();
             foreach (var a in opts.ServerArgs()) argNodes.Add((JsonNode?)JsonValue.Create(a));
             bool ok = opts.InstallVsCode

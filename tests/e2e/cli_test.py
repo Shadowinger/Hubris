@@ -129,4 +129,26 @@ check(code == 0 and "removed 'py'" in out and "no bridges" in cli("bridge", "lis
 code, _, err = cli("bridge", "frobnicate", env=env)
 check(code == 2 and "usage" in err, "an unknown bridge command is a usage error")
 
+# --- Codex: --install-codex writes the entry a real TOML reader accepts, and a hub Codex starts is shown by name
+import tomllib
+codex_home = tempfile.mkdtemp()
+env = dict(os.environ, HUBRIS_HOME=tempfile.mkdtemp(), CODEX_HOME=codex_home)
+with open(os.path.join(codex_home, "config.toml"), "w") as f: f.write('model = "x" # mine\n\n[mcp_servers.fs]\ncommand = "npx"\n')
+code, _, _ = cli("--install-codex", "--compact", env=env)
+text = open(os.path.join(codex_home, "config.toml")).read()
+doc = tomllib.loads(text)
+entry = doc["mcp_servers"].get("hubris", {})
+check(code == 0 and text.startswith('model = "x" # mine\n\n[mcp_servers.fs]\ncommand = "npx"\n') and os.path.basename(entry.get("command", "")) == os.path.basename(BIN)
+      and entry.get("args") == ["--stdio", "--compact"] and "tool_timeout_sec" not in entry, "--install-codex adds the entry and keeps the rest of config.toml")
+code, _, _ = cli("--install-codex", "--mode=auto", env=env)
+doc = tomllib.loads(open(os.path.join(codex_home, "config.toml")).read())
+check(code == 0 and doc["mcp_servers"]["hubris"]["args"] == ["--stdio", "--mode=auto"] and doc["mcp_servers"]["fs"]["command"] == "npx", "--install-codex again replaces only its own entry")
+codex_hub = start(name="codex-mcp-client")
+for _ in range(100):
+    code, out, _ = cli("status")
+    if f"hub {codex_hub.pid}" in out: break
+    time.sleep(0.1)
+check(f"hub {codex_hub.pid} · Codex 1 · Safe mode" in out, "status names a hub started by Codex")
+codex_hub.stdin.close(); codex_hub.wait(timeout=30)
+
 sys.exit(0 if ok else 1)

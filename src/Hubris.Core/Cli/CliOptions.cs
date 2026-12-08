@@ -71,6 +71,7 @@ public sealed class CliOptions
     public bool Verbose { get; private set; }
     public bool InstallVsCode { get; private set; }
     public bool InstallClaude { get; private set; }
+    public bool InstallCodex { get; private set; }
     public bool ShowHelp { get; private set; }
     public bool ShowVersion { get; private set; }
     public bool NoControl { get; private set; }
@@ -127,6 +128,7 @@ public sealed class CliOptions
                 case "--verbose" or "-v": options.Verbose = true; continue;
                 case "--install-vscode": options.InstallVsCode = true; continue;
                 case "--install-claude": options.InstallClaude = true; continue;
+                case "--install-codex": options.InstallCodex = true; continue;
                 case "--no-control": options.NoControl = true; continue;
                 case "--control-trust-all": options.ControlTrustAll = true; continue;
                 case "--no-cache": options.NoCache = true; continue;
@@ -233,7 +235,7 @@ public sealed class CliOptions
 
     private static readonly string[] OwnOptions =
     [
-        "--stdio", "--compact", "--verbose", "-v", "--install-vscode", "--install-claude", "--help", "-h",
+        "--stdio", "--compact", "--verbose", "-v", "--install-vscode", "--install-claude", "--install-codex", "--help", "-h",
         "--version", "--no-control", "--control-trust-all", "--no-cache", "--cache-ttl", "--mode", "--bridge", "--approval-timeout", "--auto-lock",
     ];
 
@@ -253,6 +255,7 @@ public sealed class CliOptions
             "              [--bridge=<name>:<command> [arg ...]]...\n" +
             "       Hubris --install-vscode [server flags]\n" +
             "       Hubris --install-claude [server flags]\n" +
+            "       Hubris --install-codex [server flags]\n" +
             "       Hubris status | tools [text] | watch | mode <safe|auto|bypass> | approve <id> | deny <id>   [--pid=N]\n" +
             "       Hubris bridge list | add <name> <command|url> [arg ...] | remove <name>\n" +
             "\n" +
@@ -272,6 +275,7 @@ public sealed class CliOptions
             "  --auto-lock=S      hide an unlocked tool again after S seconds without a call (default 600, 0 = never)\n" +
             "  --install-vscode   write .vscode/mcp.json in the current directory\n" +
             "  --install-claude   register in Claude Desktop's claude_desktop_config.json\n" +
+            "  --install-codex    register in Codex's config.toml (the CLI, the desktop app and the IDE extension read it)\n" +
             "  --version, --help\n" +
             "\n" +
             "commands (they talk to the hubs that are running, or edit ~/.hubris/config.json):\n" +

@@ -1,5 +1,19 @@
 # Changelog
 
+## Unreleased
+
+**Codex**
+
+- Codex is a client like the others: its `~/.codex/config.toml` (or `$CODEX_HOME`), which the Codex CLI, the ChatGPT
+  desktop app and the IDE extension share, is scanned, imported, taken over and restored, and so are project-level
+  `.codex/config.toml` files. Only the `[mcp_servers…]` tables are cut out and put back; comments, order and every
+  other setting stay as written.
+- `--install-codex` (and a Codex card in the configurator) registers the hub with Codex.
+- The entry Hubris writes lists in `env_vars` the variables the imported servers were given (Codex hands a server only
+  the variables it is told to); an `env` table or `tool_timeout_sec` set on the entry by hand survives a re-register.
+- `config.json` no longer carries an `IsRemote` line per bridge (a computed value that was written by mistake).
+- A hub started by Codex is shown as "Codex" with its version.
+
 ## 1.5.0
 
 **Command line**
