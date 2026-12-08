@@ -20,7 +20,7 @@ public class CodexConfigTests : IDisposable
     {
         string path = Path.Combine(_home, relative);
         Directory.CreateDirectory(Path.GetDirectoryName(path)!);
-        File.WriteAllText(path, content);
+        File.WriteAllText(path, content.ReplaceLineEndings("\n")); // a Windows checkout gives the samples below CRLF; the expectations say \n
         return path;
     }
 
@@ -109,7 +109,7 @@ public class CodexConfigTests : IDisposable
             args = ["--stdio", "--compact"]
             env_vars = ["EXAMPLE_KEY", "EXAMPLE_TOKEN", "GITHUB_TOKEN"]
 
-            """, taken); // the bridges start from the hub now, so it needs their variables; no tool_timeout_sec: Codex has no limit without one
+            """.ReplaceLineEndings("\n"), taken); // the bridges start from the hub now, so it needs their variables; no tool_timeout_sec: Codex has no limit without one
         if (!OperatingSystem.IsWindows()) Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(path));
 
         var gateway = Scan();
