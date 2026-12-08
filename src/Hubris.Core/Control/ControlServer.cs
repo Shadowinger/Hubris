@@ -122,7 +122,16 @@ public sealed class ControlServer : IAsyncDisposable
 
     public void Start()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_socketPath)!);
+        string dir = Path.GetDirectoryName(_socketPath)!;
+        if (OperatingSystem.IsWindows()) Directory.CreateDirectory(dir);
+        else
+        {
+            // The socket is 0600 only after the chmod below; in a folder nobody else may enter there is no window before it.
+            var ownerOnly = UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute;
+            Directory.CreateDirectory(dir, ownerOnly);
+            try { File.SetUnixFileMode(dir, ownerOnly); } // a folder from an older version; one that is not ours (HUBRIS_RUNTIME_DIR=/tmp) stays as it is
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { Log.Debug($"chmod {dir}: {ex.Message}"); }
+        }
         if (File.Exists(_socketPath)) File.Delete(_socketPath);
 
         var listener = new Socket(AddressFamily.Unix, SocketType.Stream, ProtocolType.Unspecified);

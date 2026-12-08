@@ -65,7 +65,7 @@ client ──stdio──▶ Hubris ──stdio──▶ bridge 1 (npx …)
 - **Remote servers.** A bridge with a `url` instead of a `command` is reached over HTTP: Streamable HTTP
   (POST per message, JSON or event-stream answers, `Mcp-Session-Id`) by default, the older HTTP+SSE pair with
   `"transport": "sse"` (its announced endpoint must be on the server's own origin). Answers are capped at
-  64 MB, like a child's lines. Headers from the config go on every request, so a bearer token or API key works; redirects are not followed
+  64 MB, like a child's lines. Headers from the config go on every request, so a bearer token or API key works; a bridge with headers or an auth block must be `https` (plain `http` only to this machine), or it is not started; redirects are not followed
   (the headers would go to another host; the error names the target), and Brotli is not accepted as a response encoding;
   an expired session is reopened on the next call, and the server's tools stay listed in between.
   A server that answers 401 without an auth block fails the call with a hint to add a header or an auth block.
@@ -87,10 +87,12 @@ client ──stdio──▶ Hubris ──stdio──▶ bridge 1 (npx …)
   Connections card shows the state per bridge with Connect / Disconnect (Disconnect is sent to every running hub,
   and a hub that finds the token gone from the store stops using its copy); the same goes over the control socket
   as `oauth_start`, `oauth_revoke` and the `oauth_changed` event.
-- **Safe mode.** Tools are classified read-only / mutating / destructive from their annotations and names.
+- **Safe mode.** Tools are classified read-only / mutating / destructive from their annotations; a tool that is not
+  read-only and whose name says deletion, deploy, permission grant, secrets or payment (the Auto-mode list) is treated
+  as destructive too, because most servers send no annotations.
   Read-only calls pass, mutating calls have their argument values scanned (every string in the call, joined the way
-  a shell would see them, so `{"command":"rm","args":["-rf","/"]}`, a tab or a quoted binary read the same as
-  `rm -rf /`) for things like `rm` with a recursive and a force flag in any spelling (`-rf`, `-r --force`, `-r -v -f`), `DROP TABLE`, `DELETE`/`UPDATE` without `WHERE`, `git push --force`;
+  a shell would see them, so `{"command":"rm","args":["-rf","/"]}`, the same with `args` written before `command`, a tab or a quoted binary read the same as
+  `rm -rf /`; a command split over several plain strings in an unusual order is not put together) for things like `rm` with a recursive flag in any spelling (`-r`, `-rf`, `-v -R`, `--recursive`), `DROP TABLE`, `DELETE`/`UPDATE` without `WHERE`, `git push --force`;
   destructive calls are blocked. Every pattern has a match timeout, and a timeout counts as a hit. A blocked call waits for Approve / Deny in the desktop app
   (`--approval-timeout`, default 120 s) and fails with `[SAFE MODE BLOCKED]` if nobody answers, or at once when no
   client that may approve is attached. "Remember for
@@ -111,8 +113,9 @@ client ──stdio──▶ Hubris ──stdio──▶ bridge 1 (npx …)
   in Auto mode too.
 - **DLP.** Tool output (text blocks, the text of embedded resources, `structuredContent`; other fields of a result
   are passed on as the server sent them) is scanned for API keys and `key=value` / `"key": "value"` secrets (password, token,
-  secret, api key and the like, also as `DATABASE_PASSWORD=`), bearer tokens and JWTs, private keys, Slack
-  tokens, card numbers (Luhn-checked), IBANs (mod-97-checked) and Czech birth numbers written with a slash;
+  secret, api key and the like, also as `DATABASE_PASSWORD=`, and as a property of that name in `structuredContent`), the password in a URL
+  (`postgres://user:…@host`), bearer tokens and JWTs, private keys (also one cut off before its END line), Slack
+  tokens, card numbers (Luhn-checked, starting with 2 to 6; a number of more than 16 digits written without spaces is taken for an id), IBANs (mod-97-checked) and Czech birth numbers written with a slash;
   the values are masked before they reach the model. Each pattern has 2 s per text; a text that makes one run
   longer is withheld whole instead of passed on unscanned.
 - **Takeover.** The desktop app scans the MCP configs of Claude Desktop, Claude Code (including per-project
@@ -252,7 +255,9 @@ following commands are available over it: `get_status`, `list_tools`, `set_mode`
 cache, config, OAuth, shutdown) are accepted only from the `Hubris.Desktop` binary in the hub's own folder
 (the same bundle or install), compared by the full path the kernel reports for the peer; the bridges and
 shell tools the hub itself runs are the same user, so a plain `nc -U` from a tool call, or a program that is
-merely named like the app, is refused. `--control-trust-all` lifts that for tests, scripts and a desktop app
+merely named like the app, is refused. A hub that had no desktop app next to it when it started (the `install.sh`
+install, a server) accepts those commands from nobody, so a program copied to that empty path gains nothing.
+`--control-trust-all` lifts that for tests, scripts and a desktop app
 run from another folder. A same-user attacker who can replace that binary or inject code into it still wins;
 that is the limit of a local gateway.
 `HUBRIS_HOME` moves the whole state directory.
@@ -278,7 +283,7 @@ Hubris bridge remove <name>
 
 ```
 $ Hubris status
-hub 71054 · Claude Code 2.1.325 · Safe mode · up 7 h 1 min · Hubris 1.5.0
+hub 71054 · Claude Code 2.1.325 · Safe mode · up 7 h 1 min · Hubris 1.5.1
   folder    /Users/me/project
   context   11 of 368 tools listed, 5,043 of 180,691 tokens
   policy    1 blocked, 3 masked
@@ -323,7 +328,7 @@ tests/run.sh                        # unit tests, warning-free AOT publish, e2e 
 dotnet test tests/Hubris.Tests      # unit tests only
 ```
 
-247 xUnit tests and 121 end-to-end checks (`tests/e2e/control_test.py` drives a published binary with a Python
+257 xUnit tests and 121 end-to-end checks (`tests/e2e/control_test.py` drives a published binary with a Python
 stdio echo server as bridge, `tests/e2e/http_test.py` with a Python Streamable HTTP server, `tests/e2e/cli_test.py`
 runs the commands against real hubs); `tests/e2e/install_test.sh` installs a packed build with `install.sh`. Both projects publish with `TreatWarningsAsErrors` and zero IL/AOT warnings.
 
@@ -345,4 +350,4 @@ CI runs the unit tests, the warning-free Native AOT publish and the e2e suites o
 control-socket and command suites skip Windows, where CPython has no AF_UNIX and the commands are not tested). The desktop app is used on macOS only:
 on Windows the hub cannot tell which program is on the other end of the control socket, so without `--control-trust-all`
 it accepts no approval and Safe mode can block but not ask.
-Version 1.5.0. MIT license.
+Version 1.5.1. MIT license.

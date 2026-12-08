@@ -262,7 +262,14 @@ public sealed class ControlHub : IAsyncDisposable
     /// <summary>Accept privileged commands from any local process (tests, scripts). Off by default.</summary>
     public bool TrustAllClients { get; set; }
 
-    private bool IsTrusted(ControlClient client) => TrustAllClients || IsDesktopApp(client.PeerPath, Environment.ProcessPath);
+    /// <summary>
+    /// Was the desktop app next to the hub when the hub started? An install without it (install.sh, a server) trusts
+    /// nobody: otherwise any program copied to that empty path would pass as the app. Limit: a program that replaces
+    /// an installed app's binary, or is put there before a hub starts, still passes; that needs a signature check.
+    /// </summary>
+    private readonly bool _desktopInstalled = DesktopPath(Environment.ProcessPath) is { } app && File.Exists(app);
+
+    private bool IsTrusted(ControlClient client) => TrustAllClients || (_desktopInstalled && IsDesktopApp(client.PeerPath, Environment.ProcessPath));
 
     /// <summary>Where the desktop app must run from: the hub's own folder (one bundle, one install).</summary>
     public static string? DesktopPath(string? hubPath)

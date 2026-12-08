@@ -16,7 +16,7 @@ Only the latest release gets fixes.
 ## What Hubris protects against, and what it does not
 
 - **It checks what the agent asks for.** Tool calls are judged by the tool's declared risk, by danger patterns in the
-  arguments and, in Auto mode, by the tool's name. The patterns are a best effort: a command spelled in a way no
+  arguments and by the tool's name. The patterns are a best effort: a command spelled in a way no
   pattern knows goes through. Safe mode with a human approving is the stronger setting.
 - **It masks secrets in tool output** with patterns (keys, tokens, passwords, card and account numbers). A secret in a
   shape no pattern knows is not masked.

@@ -52,6 +52,9 @@ public sealed class HttpMcpBridge : McpBridge
     public HttpMcpBridge(BridgeSpec spec, HttpMessageHandler? handler = null) : base(spec)
     {
         _url = new Uri(spec.Url ?? throw new ArgumentException("a remote bridge needs a url", nameof(spec)), UriKind.Absolute);
+        // Headers and sign-in tokens go out with every request: never in the clear to another machine.
+        if ((spec.Headers is { Count: > 0 } || spec.Auth is not null) && !Hubris.Auth.OAuthPkceFlow.IsWebUrl(spec.Url))
+            throw new ArgumentException($"{_url.GetLeftPart(UriPartial.Authority)} is not https: headers and sign-in tokens are sent over https only (plain http to this machine is allowed)", nameof(spec));
         _headers = spec.Headers ?? new Dictionary<string, string>();
         _legacySse = string.Equals(spec.Transport, TransportSse, StringComparison.OrdinalIgnoreCase);
         _http = new HttpClient(handler ?? DefaultHandler()) { Timeout = Timeout.InfiniteTimeSpan }; // per-request timeouts are the bridge's own

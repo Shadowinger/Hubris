@@ -229,6 +229,16 @@ public class HttpBridgeTests
     }
 
     [Fact]
+    public void Headers_and_sign_in_tokens_are_not_sent_over_plain_http_to_another_machine()
+    {
+        var key = new Dictionary<string, string> { ["X-API-Key"] = "k" };
+        Assert.Throws<ArgumentException>(() => new HttpMcpBridge(new BridgeSpec("api", "", [], null, "http://mcp.test/mcp", key)));
+        Assert.Throws<ArgumentException>(() => new HttpMcpBridge(new BridgeSpec("api", "", [], null, "http://mcp.test/mcp", Auth: new OAuthSpec())));
+        _ = new HttpMcpBridge(new BridgeSpec("api", "", [], null, "http://127.0.0.1:9/mcp", key)); // this machine
+        _ = new HttpMcpBridge(new BridgeSpec("api", "", [], null, "http://mcp.test/mcp"));         // nothing to leak
+    }
+
+    [Fact]
     public async Task Redirect_is_reported_with_its_target_and_not_followed()
     {
         var handler = new RedirectingHandler();

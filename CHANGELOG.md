@@ -15,6 +15,26 @@
 - `config.json` no longer carries an `IsRemote` line per bridge (a computed value that was written by mistake).
 - A hub started by Codex is shown as "Codex" with its version.
 
+## 1.5.1
+
+**Security**
+
+- Safe mode: the argument scan no longer depends on the key order (`{"args":["-rf","/"],"command":"rm"}` reads like
+  `rm -rf /`, in Bypass mode too); `rm -r` is caught without a force flag and `dd` with `of=` first; a tool that is not
+  read-only and whose name says deletion, deploy, permission grant, secrets or payment waits for approval, as it is
+  blocked in Auto mode.
+- DLP: an object under `data` is read (only a string there is base64), a property named like a secret is masked
+  (`{"password": "…"}` in `structuredContent`), a private key cut off before its END line is masked, so are a password in
+  a URL and a quoted value with spaces. A number is a card only if it starts with 2 to 6 and, written solid, has at
+  most 16 digits: epoch milliseconds and long ids are no longer mangled.
+- A hub with no desktop app next to it accepts mode and approval commands from nobody (before, any program copied to
+  that path passed). `git_smart_status` no longer runs the repository's `core.fsmonitor` program or a bare repository
+  hidden in a tree. A remote bridge with headers or an auth block must be `https`, or `http` to this machine.
+- Restore points of project configs carry a hash of the path, so two paths that differ only in punctuation no longer
+  share one; the old names are still read. Backups, snapshots and the run folder are owner-only from the first byte.
+  The desktop app deletes a dead hub's socket by its pid, not by the path its descriptor names.
+- The release workflow pins its actions to commits and only the publishing job may write.
+
 ## 1.5.0
 
 **Command line**
