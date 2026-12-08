@@ -2,6 +2,8 @@
 
 [![ci](https://github.com/Shadowinger/Hubris/actions/workflows/ci.yml/badge.svg)](https://github.com/Shadowinger/Hubris/actions/workflows/ci.yml)
 
+**Website:** [hubris.krikava.dev](https://hubris.krikava.dev) shows how it works, with the numbers and the install steps.
+
 MCP gateway. One stdio server that sits between an MCP client (Claude Desktop, Claude Code, Codex, Cursor, VS Code)
 and all the MCP servers you actually use, local child processes and remote (HTTP) servers alike. It caches
 their tool definitions so nothing has to be spawned or connected at startup, keeps most of their tools out of
