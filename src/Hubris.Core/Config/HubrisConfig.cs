@@ -22,7 +22,7 @@ public sealed class BridgeConfig
     [JsonPropertyName("auth")] public BridgeAuthConfig? Auth { get; set; }
     [JsonPropertyName("source")] public string? Source { get; set; }
 
-    public bool IsRemote => !string.IsNullOrWhiteSpace(Url);
+    [JsonIgnore] public bool IsRemote => !string.IsNullOrWhiteSpace(Url); // computed: it does not belong in config.json
 
     /// <summary>Env and header values may say <c>${NAME}</c>; those are read from the hub's environment at start.</summary>
     public BridgeSpec ToSpec() => new(Name, Command ?? string.Empty, Args, EnvExpander.Expand(Env), Url, EnvExpander.Expand(Headers), Transport, Auth?.ToSpec());

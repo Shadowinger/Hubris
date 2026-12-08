@@ -3,6 +3,7 @@ using Hubris.Config;
 
 namespace Hubris.Tests;
 
+[Collection("hubris-home")] // HUBRIS_HOME is one variable for the process: classes that set it must not run side by side
 public class ConfigTests : IDisposable
 {
     private readonly string _home = Directory.CreateTempSubdirectory("hubris-home-").FullName;
@@ -58,6 +59,7 @@ public class ConfigTests : IDisposable
         HubrisConfigFile.Save(cfg, path);
         HubrisConfigFile.Save(cfg, path);
         Assert.True(File.Exists(path + ".bak"));
+        Assert.DoesNotContain("IsRemote", File.ReadAllText(path)); // only what the user configures is written
         var back = HubrisConfigFile.Load(path);
         Assert.Single(back.Bridges);
         Assert.Equal("x", back.Bridges[0].Env!["TOKEN"]);
@@ -338,6 +340,28 @@ public class ConfigTests : IDisposable
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(backup));
         Assert.Equal(UnixFileMode.UserRead | UnixFileMode.UserWrite, File.GetUnixFileMode(ClientConfigHijacker.SnapshotPathFor(link)));
         Assert.True(ClientConfigHijacker.HasRestorePoint(link));
+    }
+
+    [Fact]
+    public void Paths_that_differ_only_in_punctuation_get_their_own_restore_points()
+    {
+        string a = Write(Path.Combine("w", "foo-bar", ".mcp.json"), """{ "mcpServers": { "a": { "command": "x" } } }""");
+        string b = Write(Path.Combine("w", "foo", "bar", ".mcp.json"), """{ "mcpServers": { "b": { "command": "y" } } }""");
+        Assert.NotEqual(ClientConfigHijacker.SnapshotPathFor(a), ClientConfigHijacker.SnapshotPathFor(b));
+        ClientConfigHijacker.Hijack(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, a)!, "/opt/Hubris", ["--stdio"]);
+        ClientConfigHijacker.Hijack(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, b)!, "/opt/Hubris", ["--stdio"]);
+
+        Assert.NotNull(ClientConfigHijacker.Restore(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, a)!));
+        Assert.Contains("\"a\"", File.ReadAllText(a));
+        Assert.DoesNotContain("\"b\"", File.ReadAllText(a)); // the other project's server did not come along
+
+        // a snapshot written before names carried the hash is still this file's restore point
+        string legacy = Path.Combine(_home, "backups", string.Concat(b.Select(c => char.IsLetterOrDigit(c) ? c : '_')).Trim('_') + ".snapshot.json");
+        File.Move(ClientConfigHijacker.SnapshotPathFor(b), legacy);
+        Assert.Equal(legacy, ClientConfigHijacker.SnapshotPathFor(b));
+        Assert.NotEqual(legacy, ClientConfigHijacker.SnapshotPathFor(a));
+        Assert.Equal(legacy, ClientConfigHijacker.Restore(ClientConfigScanner.Parse(ClientConfigScanner.ProjectMcp, b)!));
+        Assert.Contains("\"b\"", File.ReadAllText(b));
     }
 
     [Fact]

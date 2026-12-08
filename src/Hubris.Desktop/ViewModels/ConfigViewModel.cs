@@ -33,6 +33,7 @@ public sealed class ConfigViewModel : ObservableObject
 
         AddBridgeCommand = new RelayCommand(() => { Bridges.Add(NewBridge()); });
         InstallClaudeCommand = new RelayCommand(InstallClaude, () => ServerPathValid);
+        InstallCodexCommand = new RelayCommand(InstallCodex, () => ServerPathValid);
         InstallVsCodeCommand = new RelayCommand(InstallVsCode, () => ServerPathValid && Directory.Exists(_workspaceFolder));
         LaunchTestCommand = new RelayCommand(LaunchTest, () => ServerPathValid);
         BrowseWorkspaceCommand = new AsyncCommand(BrowseWorkspaceAsync);
@@ -323,6 +324,7 @@ public sealed class ConfigViewModel : ObservableObject
     public string ApprovalTimeout { get => _approvalTimeout; set { if (Set(ref _approvalTimeout, value)) Raise(nameof(CommandPreview)); } }
     public string WorkspaceFolder { get => _workspaceFolder; set { if (Set(ref _workspaceFolder, value)) { Raise(nameof(VsCodeConfigPath)); RaiseCommands(); } } }
     public string ClaudeConfigPath => ClientConfigScanner.ClaudeDesktopPath(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile));
+    public string CodexConfigPath => CodexConfig.ConfigPath();
     public string VsCodeConfigPath => string.IsNullOrEmpty(_workspaceFolder) ? "(choose a workspace folder)" : Path.Combine(_workspaceFolder, ".vscode", "mcp.json");
     public string LogText { get => _logText; private set => Set(ref _logText, value); }
     public string LastResult { get => _lastResult; private set => Set(ref _lastResult, value); }
@@ -342,6 +344,7 @@ public sealed class ConfigViewModel : ObservableObject
     // ---------------------------------------------------------------- commands
     public RelayCommand AddBridgeCommand { get; }
     public RelayCommand InstallClaudeCommand { get; }
+    public RelayCommand InstallCodexCommand { get; }
     public RelayCommand InstallVsCodeCommand { get; }
     public RelayCommand LaunchTestCommand { get; }
     public AsyncCommand BrowseWorkspaceCommand { get; }
@@ -379,6 +382,13 @@ public sealed class ConfigViewModel : ObservableObject
         AppendLog(LastResult);
     }
 
+    private void InstallCodex()
+    {
+        bool ok = ClientConfigHijacker.InstallCodex(CodexConfigPath, _serverPath, BuildServerArgs());
+        LastResult = ok ? $"✓ Registered 'hubris' in {CodexConfigPath}. Restart Codex (the CLI, the ChatGPT desktop app or the IDE extension) to pick it up." : "✗ Failed to write Codex config (see log).";
+        AppendLog(LastResult);
+    }
+
     private void InstallVsCode()
     {
         bool ok = ClientConfigHijacker.MergeServerEntry(Path.Combine(_workspaceFolder, ".vscode", "mcp.json"), "servers", ClientConfigHijacker.ServerKey, new JsonObject { ["type"] = "stdio", ["command"] = _serverPath, ["args"] = ArgsNode() });
@@ -402,6 +412,7 @@ public sealed class ConfigViewModel : ObservableObject
             "claude-code" or "project-mcp" => ["claude"],
             "cursor" or "cursor-project" => ["Cursor"],
             "windsurf" => ["Windsurf"],
+            "codex" or "codex-project" => ["ChatGPT", "Codex", "codex"], // the desktop app (ChatGPT.app, bundle com.openai.codex; Codex.app before), the CLI
             _ => [],
         };
         foreach (var n in names)
@@ -461,6 +472,7 @@ public sealed class ConfigViewModel : ObservableObject
     private void RaiseCommands()
     {
         InstallClaudeCommand.RaiseCanExecuteChanged();
+        InstallCodexCommand.RaiseCanExecuteChanged();
         InstallVsCodeCommand.RaiseCanExecuteChanged();
         LaunchTestCommand.RaiseCanExecuteChanged();
     }

@@ -56,4 +56,5 @@ esac
 echo "next:"
 echo "  hubris --install-claude --compact    register the hub with Claude Desktop"
 echo "  claude mcp add hubris -- $dir/Hubris --stdio --compact"
+echo "  hubris --install-codex --compact     register the hub with Codex (CLI, desktop app, IDE extension)"
 echo "  hubris status                        what the running hubs are doing"

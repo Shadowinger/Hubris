@@ -69,6 +69,8 @@ public class SecurityInterceptorTests
     [InlineData("rm -r --force ./build")]              // long and short flag mixed
     [InlineData("rm --recursive -f ./build")]
     [InlineData("rm -r -v -f ./build")]                // another flag between the two
+    [InlineData("rm -r ~/Documents")]                  // no force flag: without a terminal rm -r deletes all it may write to
+    [InlineData("dd of=/dev/disk2 if=/dev/zero")]      // the operands in the other order
     public void Dangerous_mutating_arguments_are_blocked(string text)
     {
         var s = new SecurityInterceptor(ExecutionMode.Safe);
@@ -82,12 +84,23 @@ public class SecurityInterceptorTests
     [InlineData("UPDATE users SET a = 1\nWHERE id = 1")]
     [InlineData("git push origin feature")]
     [InlineData("ls -la")]
-    [InlineData("rm -r ./build")]                      // recursive but not forced: rm still asks about what it may not delete
     [InlineData("rm -f notes.txt; grep -r todo .")]    // the -r belongs to the next command
     public void Ordinary_mutating_arguments_pass(string text)
     {
         var s = new SecurityInterceptor(ExecutionMode.Safe);
         Assert.True(s.Evaluate("t", ToolRiskLevel.Mutating, Args("cmd", text)).Allowed);
+    }
+
+    [Fact]
+    public void Safe_mode_asks_about_a_tool_whose_name_says_deletion_when_the_server_sent_no_annotations()
+    {
+        var s = new SecurityInterceptor(ExecutionMode.Safe);
+        var v = s.Evaluate("vercel__delete_project", ToolRiskLevel.Mutating, Args("id", "prod"), bridged: true);
+        Assert.False(v.Allowed);
+        Assert.False(v.PatternHit); // "Remember for this session" may cover it, like a declared destructive tool
+        Assert.Contains("tool name (irreversible deletion)", v.Reason);
+        Assert.True(s.Evaluate("vercel__list_projects", ToolRiskLevel.Mutating, Args("id", "prod"), bridged: true).Allowed);
+        Assert.True(s.Evaluate("vercel__delete_project", ToolRiskLevel.ReadOnly, Args("id", "prod"), bridged: true).Allowed); // as in Auto mode
     }
 
     [Fact]
@@ -146,14 +159,34 @@ public class ResultPassThroughTests
     }
 }
 
+public class StructuredSecretsTests
+{
+    [Fact]
+    public void An_object_under_data_is_read_and_a_property_named_like_a_secret_is_masked()
+    {
+        const string fromBridge = """
+            {"content":[{"type":"image","data":"cGFzc3dvcmQ9aHVudGVyMnNlY3JldA==","mimeType":"image/png"}],
+             "structuredContent":{"data":{"viewer":{"password":"hunter2secret","pat":"ghp_0123456789abcdefghijklmnopqrstuvwxyzAB","note":"my password=abc and more","tokens_used":"12a"}}}}
+            """;
+        var result = System.Text.Json.JsonSerializer.Deserialize(fromBridge, Hubris.Protocol.McpJsonContext.Default.CallToolResult)!;
+        var o = JsonNode.Parse(System.Text.Json.JsonSerializer.Serialize(DlpSanitizer.Sanitize(result), Hubris.Protocol.McpJsonContext.Default.CallToolResult))!;
+        var viewer = o["structuredContent"]!["data"]!["viewer"]!;
+        Assert.Equal("***", viewer["password"]!.GetValue<string>());                      // the key is the property name
+        Assert.Equal("gh*_***", viewer["pat"]!.GetValue<string>());                       // {"data": {...}} is not base64
+        Assert.Equal("my password=*** and more", viewer["note"]!.GetValue<string>());     // only the secret inside, not the whole note
+        Assert.Equal("12a", viewer["tokens_used"]!.GetValue<string>());
+        Assert.Equal("cGFzc3dvcmQ9aHVudGVyMnNlY3JldA==", o["content"]![0]!["data"]!.GetValue<string>()); // an image's base64 stays
+    }
+}
+
 public class DlpTimeLimitTests
 {
     [Fact]
-    public void Text_built_to_make_a_pattern_crawl_is_withheld_not_scanned_for_minutes()
+    public void Key_headers_without_an_end_line_are_masked_at_once_not_scanned_for_minutes()
     {
-        string flood = string.Concat(Enumerable.Repeat("-----BEGIN PRIVATE KEY-----\n", 60_000)); // no END line: every header makes the pattern read to the end
+        string flood = string.Concat(Enumerable.Repeat("-----BEGIN PRIVATE KEY-----\n", 60_000)); // no END line: this used to make every header read to the end
         var clock = System.Diagnostics.Stopwatch.StartNew();
-        Assert.Equal(DlpSanitizer.Withheld, DlpSanitizer.Sanitize(flood));
+        Assert.DoesNotContain("BEGIN PRIVATE KEY-----\n", DlpSanitizer.Sanitize(flood)); // a key cut off before its END line is masked to the end of the text
         Assert.True(clock.Elapsed < TimeSpan.FromSeconds(6), $"took {clock.Elapsed.TotalSeconds:0.0} s");
         Assert.Equal("password=***", DlpSanitizer.Sanitize("password=hunter2secret")); // ordinary text is still masked, not withheld
     }
@@ -326,8 +359,12 @@ public class ScanTextTests
     public void Command_and_args_shape_is_scanned_as_one_command_line()
     {
         var args = new JsonObject { ["command"] = "rm", ["args"] = new JsonArray("-rf", "/tmp/x"), ["cwd"] = "/tmp", ["timeout"] = 5 };
-        Assert.Equal("rm -rf /tmp/x /tmp", SecurityInterceptor.ScanText(args));
+        Assert.Equal("rm -rf /tmp/x /tmp\n;\nrm /tmp -rf /tmp/x", SecurityInterceptor.ScanText(args)); // document order, then each object's strings first
+        Assert.Equal("ls -la", SecurityInterceptor.ScanText(new JsonObject { ["command"] = "ls", ["args"] = new JsonArray("-la") })); // same either way: once
         var s = new SecurityInterceptor(ExecutionMode.Safe);
+        // the caller chooses the key order
+        Assert.False(s.Evaluate("t", ToolRiskLevel.Mutating, new JsonObject { ["args"] = new JsonArray("-rf", "/tmp/x"), ["command"] = "rm" }).Allowed);
+        Assert.False(new SecurityInterceptor(ExecutionMode.Bypass).Evaluate("t", ToolRiskLevel.Mutating, new JsonObject { ["args"] = new JsonArray("-rf", "/"), ["command"] = "rm" }).Allowed);
         Assert.False(s.Evaluate("t", ToolRiskLevel.Mutating, args).Allowed);
         Assert.True(s.Evaluate("t", ToolRiskLevel.Mutating, new JsonObject { ["command"] = "ls", ["args"] = new JsonArray("-la") }).Allowed);
     }
@@ -352,6 +389,8 @@ public class DlpKeepsPlainNumbersTests
     [InlineData("iban CZ6508000000192000145398")]   // wrong check digits
     [InlineData("card 4111 1111 1111 1112")]        // fails Luhn
     [InlineData("order 1234567890123")]             // 13 digits, fails Luhn
+    [InlineData("{\"created_at\": 1733405368007}")]  // epoch milliseconds that pass Luhn: no card starts with 1
+    [InlineData("id 4111111111111111110")]          // 19 digits written solid, passes Luhn: an id, not a card
     public void Numbers_that_are_not_secrets_stay(string text) => Assert.Equal(text, DlpSanitizer.Sanitize(text));
 }
 
@@ -366,6 +405,9 @@ public class DlpSanitizerTests
     [InlineData("IBAN: CZ65 0800 0000 1920 0014 5399", "CZ65 ***")]
     [InlineData("card 4111 1111 1111 1111", "**** **** **** 1111")]
     [InlineData("card 4111111111111111", "**** **** **** 1111")]
+    [InlineData("DATABASE_URL=postgres://admin:hunter2secret@db.internal:5432/prod", "postgres://admin:***@db.internal:5432/prod")]
+    [InlineData("{\"password\": \"correct horse battery\", \"user\": \"x\"}", "{\"password\": \"***\", \"user\": \"x\"}")]
+    [InlineData("# id_ed25519 (2+ lines)\n-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXktdjEAAAAABG5vbmU", "(2+ lines)\n-----BEGIN PRIVATE KEY----- *** REDACTED ***")]
     [InlineData("OPENAI_API_KEY=sk-abcdefghijklmnopqrstuvwxyz0123456789", "OPENAI_API_KEY=***")]
     [InlineData("key sk-abcdefghijklmnopqrstuvwxyz0123456789 used", "sk-***")]
     // The next two values are samples from public documentation, written in two parts so that secret scanners leave this file alone.

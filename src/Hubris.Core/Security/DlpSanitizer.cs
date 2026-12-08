@@ -14,9 +14,14 @@ public static partial class DlpSanitizer
     public const string Withheld = "[Hubris: this text could not be checked for secrets in time and was withheld]";
 
     // key=value / key: value style secrets (connection strings, env dumps, YAML, INI)
-    // key=value / key: value / "key": "value" / PREFIX_KEY=value; a purely numeric value ("Token: 1814") is a count, not a secret
-    [GeneratedRegex(@"(?i)(?<![A-Za-z0-9])(password|passwd|pwd|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|secret[_-]?access[_-]?key|access[_-]?key|accesskey|secret[_-]?key|private[_-]?key)([""']?\s*[=:]\s*[""']?)(?!\*\*\*)(?=[^;,\s""'&]*[^0-9;,\s""'&])([^;,\s""'&]+)", Opts, Timeout)]
+    // key=value / key: value / "key": "value" / PREFIX_KEY=value; a purely numeric value ("Token: 1814") is a count, not a secret;
+    // a value in quotes is taken up to the closing quote ("password": "correct horse battery")
+    [GeneratedRegex(@"(?i)(?<![A-Za-z0-9])(password|passwd|pwd|secret|client[_-]?secret|token|access[_-]?token|refresh[_-]?token|api[_-]?key|apikey|secret[_-]?access[_-]?key|access[_-]?key|accesskey|secret[_-]?key|private[_-]?key)([""']?\s*[=:]\s*[""']?)(?!\*\*\*)(?=[^;,\s""'&]*[^0-9;,\s""'&])((?<="")[^""\n]+|(?<=')[^'\n]+|[^;,\s""'&]+)", Opts, Timeout)]
     private static partial Regex KeyValueSecret();
+
+    // the password in a URL: postgres://user:secret@host, redis://:secret@host
+    [GeneratedRegex(@"(://[^/\s:@]*:)([^/\s@]+)(?=@)", Opts, Timeout)]
+    private static partial Regex UrlPassword();
 
     // OpenAI / Anthropic style keys
     [GeneratedRegex(@"\bsk-(?:ant-|proj-|live-|test-)?[A-Za-z0-9_\-]{16,}\b", Opts, Timeout)]
@@ -35,7 +40,7 @@ public static partial class DlpSanitizer
     [GeneratedRegex(@"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b", Opts, Timeout)]
     private static partial Regex Jwt();
 
-    [GeneratedRegex(@"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----", Opts, Timeout)]
+    [GeneratedRegex(@"-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?(?:-----END [A-Z ]*PRIVATE KEY-----|\z)", Opts, Timeout)] // or the end of the text: a key cut off before its END line (the first lines of a file) is still a key
     private static partial Regex PemPrivateKey();
 
     // Czech / Slovak rodné číslo written the usual way, YYMMDD/XXX(X); the slash is required so that plain
@@ -77,6 +82,7 @@ public static partial class DlpSanitizer
 
         s = Replace(PemPrivateKey(), s, static _ => "-----BEGIN PRIVATE KEY----- *** REDACTED *** -----END PRIVATE KEY-----");
         s = Replace(KeyValueSecret(), s, static m => m.Groups[1].Value + m.Groups[2].Value + Mask);
+        s = Replace(UrlPassword(), s, static m => m.Groups[1].Value + Mask);
         s = Replace(SkKey(), s, static _ => "sk-" + Mask);
         s = Replace(GitHubToken(), s, static _ => "gh*_" + Mask);
         s = Replace(AwsAccessKey(), s, static m => m.Groups[1].Value + Mask);
@@ -119,6 +125,9 @@ public static partial class DlpSanitizer
     {
         string digits = Digits(text);
         if (digits.Length < 13 || digits.Length > 19) return false;
+        // Luhn passes one number in ten. Card numbers start with 2 to 6 (epoch milliseconds start with 1), and an id
+        // longer than 16 digits written without spaces or dashes is not one. Limit: a 17 to 19 digit card written solid is not masked.
+        if (digits[0] is < '2' or > '6' || (digits.Length > 16 && digits.Length == text.Length)) return false;
         int sum = 0;
         bool dbl = false;
         for (int i = digits.Length - 1; i >= 0; i--)
@@ -165,17 +174,30 @@ public static partial class DlpSanitizer
 
     /// <summary>
     /// The fields the hub passes on without reading them (an embedded resource, structuredContent) reach the model
-    /// just like a text block: every string in them is masked. "blob" and "data" hold base64 and are left alone.
+    /// just like a text block: every string in them is masked. A string under "blob" or "data" is base64 and is left
+    /// alone; an object or array under that name ({"data": {...}}, every GraphQL answer) is read like any other.
     /// </summary>
     private static void SanitizeExtra(Dictionary<string, JsonElement>? extra)
     {
         if (extra is null) return;
         foreach (string key in extra.Keys.ToArray())
         {
-            if (key is "blob" or "data" || extra[key].ValueKind is not (JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.String)) continue;
+            var kind = extra[key].ValueKind;
+            if ((key is "blob" or "data" && kind == JsonValueKind.String) || kind is not (JsonValueKind.Object or JsonValueKind.Array or JsonValueKind.String)) continue;
             var holder = new JsonArray(JsonNode.Parse(extra[key].GetRawText()));
             if (SanitizeStrings(holder)) extra[key] = JsonSerializer.SerializeToElement(holder[0], McpJsonContext.Default.JsonNode);
         }
+    }
+
+    /// <summary>{"password": "x"}: the key is the property's name, so the key=value pattern never sees it in the string alone.</summary>
+    private static bool IsSecretProperty(string key, string value)
+    {
+        if (value.Length == 0) return false;
+        bool secret;
+        try { secret = KeyValueSecret().Match(key + "=" + value) is { Success: true } m && m.Groups[1].Index + m.Groups[1].Length == key.Length; }
+        catch (RegexMatchTimeoutException) { secret = true; } // as in Sanitize: what could not be judged does not go on
+        if (secret) Interlocked.Increment(ref _redactions);
+        return secret;
     }
 
     /// <summary>Masks every string under <paramref name="node"/> in place; true when something changed.</summary>
@@ -194,8 +216,12 @@ public static partial class DlpSanitizer
         {
             foreach (var kv in obj.ToArray())
             {
-                if (kv.Key is "blob" or "data") continue;
-                if (kv.Value is JsonValue v && v.TryGetValue<string>(out var s)) { string clean = Sanitize(s); if (!ReferenceEquals(clean, s)) { obj[kv.Key] = clean; changed = true; } }
+                if (kv.Value is JsonValue v && v.TryGetValue<string>(out var s))
+                {
+                    if (kv.Key is "blob" or "data") continue;
+                    string clean = IsSecretProperty(kv.Key, s) ? Mask : Sanitize(s);
+                    if (!string.Equals(clean, s, StringComparison.Ordinal)) { obj[kv.Key] = clean; changed = true; }
+                }
                 else changed |= SanitizeStrings(kv.Value);
             }
         }

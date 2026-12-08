@@ -177,6 +177,7 @@ public static class ClientNames
         {
             "claude-ai" => "Claude Desktop" + version,
             "claude-code" => "Claude Code" + version,
+            "codex-mcp-client" => "Codex" + version, // the CLI, the desktop app and the IDE extension all say this
             _ => raw,
         };
     }
