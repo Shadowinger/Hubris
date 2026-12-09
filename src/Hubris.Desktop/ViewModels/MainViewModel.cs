@@ -1,4 +1,6 @@
 using System.Collections.ObjectModel;
+using Avalonia;
+using Avalonia.Styling;
 using Avalonia.Threading;
 using Hubris.Control;
 using Hubris.Desktop.Services;
@@ -12,6 +14,7 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     private HubViewModel? _selectedHub;
     private bool _showConfig = true;
     private bool _showCatalog;
+    private bool _isLight = LoadTheme();
 
     public MainViewModel(HubDiscovery discovery, HubLauncher launcher)
     {
@@ -30,6 +33,9 @@ public sealed class MainViewModel : ObservableObject, IDisposable
         ShowConfigCommand = new RelayCommand(() => { SelectedHub = null; ShowCatalog = false; ShowConfig = true; });
         ShowCatalogCommand = new RelayCommand(() => { SelectedHub = null; ShowConfig = false; ShowCatalog = true; });
         RescanCommand = new AsyncCommand(() => _discovery.RescanAsync());
+        SetDarkCommand = new RelayCommand(() => SetTheme(light: false));
+        SetLightCommand = new RelayCommand(() => SetTheme(light: true));
+        ApplyTheme();
         AsyncCommand.Failed += ex => Dispatcher.UIThread.Post(() =>
         {
             if (SelectedHub is { } hub) hub.ReportError(ex.Message); else Config.ReportError(ex.Message);
@@ -64,6 +70,38 @@ public sealed class MainViewModel : ObservableObject, IDisposable
     public RelayCommand ShowConfigCommand { get; }
     public RelayCommand ShowCatalogCommand { get; }
     public AsyncCommand RescanCommand { get; }
+
+    /// <summary>Dark unless the user picked light; the choice is one word in ~/.hubris/desktop-theme.</summary>
+    public bool IsLight => _isLight;
+    public bool IsDark => !_isLight;
+    public RelayCommand SetDarkCommand { get; }
+    public RelayCommand SetLightCommand { get; }
+
+    private static string ThemePath => Path.Combine(HubrisPaths.HomeDir, "desktop-theme");
+
+    private static bool LoadTheme()
+    {
+        try { return File.ReadAllText(ThemePath).Trim() == "light"; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+    }
+
+    private void SetTheme(bool light)
+    {
+        if (!Set(ref _isLight, light, nameof(IsLight))) return;
+        Raise(nameof(IsDark));
+        ApplyTheme();
+        try
+        {
+            Directory.CreateDirectory(HubrisPaths.HomeDir);
+            File.WriteAllText(ThemePath, light ? "light" : "dark");
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { } // not saved: the theme still holds until the app closes
+    }
+
+    private void ApplyTheme()
+    {
+        if (Application.Current is { } app) app.RequestedThemeVariant = _isLight ? ThemeVariant.Light : ThemeVariant.Dark;
+    }
 
     public void Start()
     {

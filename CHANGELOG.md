@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.7.0
+
+**Desktop app**
+
+- A light theme beside the dark one, with a Dark / Light switch at the bottom of the sidebar. Dark stays the default;
+  the choice is kept in `~/.hubris/desktop-theme`.
+- The app's colours are named once, each with a dark and a light value, instead of being written into every view.
+  The dark values are the ones the app had.
+
 ## 1.6.0
 
 **Codex**
