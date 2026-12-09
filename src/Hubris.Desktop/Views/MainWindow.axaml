@@ -11,11 +11,11 @@
     <Grid ColumnDefinitions="232,*">
 
         <!-- ============================================================ sidebar -->
-        <Border Grid.Column="0" Background="#08090A" BorderBrush="#1C1D1F" BorderThickness="0,0,1,0" Padding="10,14,10,12">
+        <Border Grid.Column="0" Background="{DynamicResource HubBg}" BorderBrush="{DynamicResource HubLine}" BorderThickness="0,0,1,0" Padding="10,14,10,12">
             <DockPanel>
                 <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Margin="8,2,8,14" Spacing="8">
                     <!-- the sheared-disc mark, same geometry as brand/hubris-mark.svg -->
-                    <Path Fill="#F7F8F8" Width="12" Height="14" Stretch="Uniform" VerticalAlignment="Center" Data="M498 300 A262 262 0 0 0 498 824 Z M526 200 A262 262 0 0 1 526 724 Z" />
+                    <Path Fill="{DynamicResource HubFg}" Width="12" Height="14" Stretch="Uniform" VerticalAlignment="Center" Data="M498 300 A262 262 0 0 0 498 824 Z M526 200 A262 262 0 0 1 526 724 Z" />
                     <TextBlock Text="Hubris" FontSize="14" FontWeight="SemiBold" LetterSpacing="-0.2" VerticalAlignment="Center" />
                 </StackPanel>
 
@@ -37,6 +37,17 @@
                 <DockPanel DockPanel.Dock="Top" Margin="8,18,2,6">
                     <Button DockPanel.Dock="Right" Classes="ghost" Command="{Binding RescanCommand}" Padding="6,1" MinHeight="20" FontSize="11" Content="Rescan" ToolTip.Tip="Rescan the runtime directory" />
                     <TextBlock Classes="section" VerticalAlignment="Center" Text="Running hubs" />
+                </DockPanel>
+
+                <!-- docked first, so it sits at the very bottom of the sidebar -->
+                <DockPanel DockPanel.Dock="Bottom" Margin="6,12,0,0">
+                    <Border DockPanel.Dock="Right" Classes="seg">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Classes="seg" Classes.on="{Binding IsDark}" Command="{Binding SetDarkCommand}" Content="Dark" />
+                            <Button Classes="seg" Classes.on="{Binding IsLight}" Command="{Binding SetLightCommand}" Content="Light" />
+                        </StackPanel>
+                    </Border>
+                    <TextBlock Classes="section" VerticalAlignment="Center" Text="Theme" />
                 </DockPanel>
 
                 <StackPanel DockPanel.Dock="Bottom" Margin="6,10,6,0" Spacing="2">
@@ -105,12 +116,12 @@
                                 <DockPanel Margin="12,9">
                                     <TextBlock DockPanel.Dock="Right" Classes="secondary num" FontSize="12" Text="{Binding Remaining}" VerticalAlignment="Center" />
                                     <StackPanel Orientation="Horizontal" Spacing="8">
-                                        <Ellipse Width="7" Height="7" Fill="#E2B34A" VerticalAlignment="Center" />
+                                        <Ellipse Width="7" Height="7" Fill="{DynamicResource HubWarn}" VerticalAlignment="Center" />
                                         <TextBlock Classes="title" Text="Waiting for you" VerticalAlignment="Center" />
                                         <TextBlock Classes="mono muted num" FontSize="11" Text="{Binding RequestedAt}" VerticalAlignment="Center" />
                                     </StackPanel>
                                 </DockPanel>
-                                <Border Height="1" Background="#29E2B34A" />
+                                <Border Height="1" Background="{DynamicResource HubApprovalRule}" />
                                 <StackPanel Margin="12,11,12,0" Spacing="6">
                                     <DockPanel HorizontalAlignment="Left">
                                         <Border DockPanel.Dock="Right" Classes="pill" Margin="10,0,0,0" VerticalAlignment="Center" Classes.warn="{Binding IsMutating}" Classes.danger="{Binding IsDestructive}" Classes.ok="{Binding IsReadOnly}"><TextBlock Text="{Binding Risk}" /></Border>
@@ -204,9 +215,9 @@
                         <!-- live calls: one table, newest first -->
                         <Border Grid.Row="3" Classes="card" Padding="0" ClipToBounds="True" Margin="0,16,0,0">
                             <DockPanel>
-                                <Border DockPanel.Dock="Top" BorderBrush="#1C1D1F" BorderThickness="0,0,0,1" Padding="12,6,6,6">
+                                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource HubLine}" BorderThickness="0,0,0,1" Padding="12,6,6,6">
                                     <Grid ColumnDefinitions="*,92,170,60,64" ColumnSpacing="12">
-                                        <TextBlock Grid.Column="0" FontSize="12" FontWeight="Medium" Foreground="#D0D6E0" VerticalAlignment="Center" Text="Live calls" />
+                                        <TextBlock Grid.Column="0" FontSize="12" FontWeight="Medium" Foreground="{DynamicResource HubSoft}" VerticalAlignment="Center" Text="Live calls" />
                                         <TextBlock Grid.Column="1" Classes="section" FontWeight="Normal" VerticalAlignment="Center" Text="risk" />
                                         <TextBlock Grid.Column="2" Classes="section" FontWeight="Normal" VerticalAlignment="Center" Text="outcome" />
                                         <TextBlock Grid.Column="3" Classes="section" FontWeight="Normal" VerticalAlignment="Center" TextAlignment="Right" Text="took" />
@@ -220,7 +231,7 @@
                                         <ListBox.ItemTemplate>
                                             <DataTemplate x:DataType="vm:EventRow">
                                                 <Grid ColumnDefinitions="*,92,170,60,58" ColumnSpacing="12">
-                                                    <TextBlock Grid.Column="0" Classes="mono" Foreground="#D0D6E0" Text="{Binding Tool}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                                                    <TextBlock Grid.Column="0" Classes="mono" Foreground="{DynamicResource HubSoft}" Text="{Binding Tool}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
                                                     <TextBlock Grid.Column="1" Classes="risk" Classes.m="{Binding RiskMutating}" Classes.d="{Binding RiskDestructive}" Text="{Binding RiskText}" />
                                                     <StackPanel Grid.Column="2" Classes="out" Classes.ok="{Binding ToneOk}" Classes.warn="{Binding ToneWarn}" Classes.danger="{Binding ToneDanger}" Classes.indigo="{Binding ToneIndigo}">
                                                         <Ellipse /><TextBlock Text="{Binding Outcome}" TextTrimming="CharacterEllipsis" />
@@ -305,7 +316,7 @@
         </Grid>
 
         <!-- the selected call: what was sent, what came back -->
-        <Border Grid.Column="1" Background="#08090A" BorderBrush="#1C1D1F" BorderThickness="1,0,0,0" Padding="14,18,14,16">
+        <Border Grid.Column="1" Background="{DynamicResource HubBg}" BorderBrush="{DynamicResource HubLine}" BorderThickness="1,0,0,0" Padding="14,18,14,16">
             <ScrollViewer>
                 <StackPanel>
                     <StackPanel Spacing="6" IsVisible="{Binding SelectedEvent, Converter={x:Static ObjectConverters.IsNull}}">
@@ -393,7 +404,7 @@
                             <Button DockPanel.Dock="Right" Command="{Binding BrowseServerCommand}" Content="Browse" Margin="8,0,0,0" />
                             <TextBox Classes="mono" Text="{Binding ServerPath}" PlaceholderText="/path/to/Hubris" />
                         </DockPanel>
-                        <TextBlock FontSize="11" Foreground="#F87171" IsVisible="{Binding !ServerPathValid}" Text="Not found. Point this at the published Hubris executable." />
+                        <TextBlock FontSize="11" Foreground="{DynamicResource HubError}" IsVisible="{Binding !ServerPathValid}" Text="Not found. Point this at the published Hubris executable." />
                     </StackPanel>
                 </Border>
 

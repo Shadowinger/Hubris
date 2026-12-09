@@ -230,7 +230,7 @@ curl -fsSL https://raw.githubusercontent.com/Shadowinger/Hubris/main/install.sh 
 `~/.hubris/bin` and puts a `hubris` launcher into `~/.local/bin`.
 
 - Running it again updates.
-- `HUBRIS_VERSION=1.6.0` in front of `sh` picks a version. The macOS archive for this install is in releases
+- `HUBRIS_VERSION=1.7.0` in front of `sh` picks a version. The macOS archive for this install is in releases
   from 1.5.0 on.
 - `rm -rf ~/.hubris/bin ~/.local/bin/hubris` removes it.
 - On macOS there is nothing to unblock: a file fetched by curl carries no download mark.
@@ -395,7 +395,7 @@ Hubris bridge remove <name>
 
 ```
 $ Hubris status
-hub 71054 · Claude Code 2.1.325 · Safe mode · up 7 h 1 min · Hubris 1.6.0
+hub 71054 · Claude Code 2.1.325 · Safe mode · up 7 h 1 min · Hubris 1.7.0
   folder    /Users/me/project
   context   11 of 368 tools listed, 5,043 of 180,691 tokens
   policy    1 blocked, 3 masked
@@ -437,6 +437,9 @@ The sidebar lists running hubs (a hub built from an older version is marked). Pe
 
 The configurator tab does client config scan / hijack / restore, edits `config.json`, and can launch a test
 instance.
+
+The Dark / Light switch at the bottom of the sidebar changes the theme. Dark is the default; the choice is kept
+in `~/.hubris/desktop-theme`.
 
 The bundle is ad-hoc signed without the hardened runtime on purpose: library validation would reject the
 Skia/HarfBuzz dylibs. Set `CODESIGN_IDENTITY` for a real signature.
@@ -483,5 +486,5 @@ control-socket and command suites skip Windows, where CPython has no AF_UNIX and
 The desktop app is used on macOS only. On Windows the hub cannot tell which program is on the other end of the
 control socket, so without `--control-trust-all` it accepts no approval and Safe mode can block but not ask.
 
-Version 1.6.0. MIT license. Changes are in [CHANGELOG.md](CHANGELOG.md); to report a hole, see
+Version 1.7.0. MIT license. Changes are in [CHANGELOG.md](CHANGELOG.md); to report a hole, see
 [SECURITY.md](SECURITY.md).
